@@ -17,7 +17,7 @@ Le password temporanee valgono 30 giorni e vanno cambiate prima di vedere qualsi
 
 Il pulsante nella schermata di accesso invia una password temporanea dal Gmail indicato in `GMAIL_USER` (`src/mail.js`, SMTP su TLS).
 Vale 60 minuti, al massimo 3 richieste l'ora per utente; la password di prima resta valida finché la temporanea non viene usata.
-Serve il segreto `GMAIL_APP_PASSWORD`, una [password per le app](https://myaccount.google.com/apppasswords) di Google, da impostare nel Worker `lista-spesa` su Cloudflare (**Settings → Variables and Secrets**, tipo Secret). Google la revoca quando si cambia la password dell'account: in quel caso va creata di nuovo.
+Serve il segreto `GMAIL_APP_PASSWORD`, una [password per le app](https://myaccount.google.com/apppasswords) di Google, da impostare nel Worker `listaspesa` su Cloudflare (**Settings → Variables and Secrets**, tipo Secret). Google la revoca quando si cambia la password dell'account: in quel caso va creata di nuovo.
 
 ## Comandi
 
@@ -31,4 +31,4 @@ npx wrangler deploy
 
 ## Indirizzi
 
-L'app si apre da <https://lista-spesa.gpdev.workers.dev>, l'indirizzo del Worker. Resta valido anche <https://listaspesa-giamp.pages.dev>: è un progetto Cloudflare Pages con il solo file `pages/_worker.js`, che passa ogni richiesta allo stesso Worker con il service binding `APP`. Codice, dati e password stanno in un posto solo; l'accesso va fatto una volta per ciascun indirizzo.
+L’app si apre dall’indirizzo del Worker, `listaspesa.<sottodominio>.workers.dev`. Resta valido anche <https://listaspesa-giamp.pages.dev>: è un progetto Cloudflare Pages con il solo file `pages/_worker.js`, che passa ogni richiesta al Worker `listaspesa` con il service binding `APP`. Codice, dati e password stanno in un posto solo; l'accesso va fatto una volta per ciascun indirizzo.
