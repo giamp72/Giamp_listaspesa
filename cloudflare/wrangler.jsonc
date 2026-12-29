@@ -11,7 +11,7 @@
     "run_worker_first": true
   },
   // GMAIL_APP_PASSWORD è un segreto: si imposta su Cloudflare, mai qui
-  "vars": { "APP_URL": "https://listaspesa-giamp.pages.dev", "GMAIL_USER": "giamp72@gmail.com" },
+  "vars": { "GMAIL_USER": "giamp72@gmail.com" },
   "d1_databases": [
     { "binding": "DB", "database_name": "lista-spesa", "database_id": "5ef387d2-a229-47c5-957f-51347a7c9e21", "migrations_dir": "migrations" }
   ],

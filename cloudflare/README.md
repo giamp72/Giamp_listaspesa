@@ -29,6 +29,6 @@ npx wrangler d1 migrations apply lista-spesa --remote   # nuove migrazioni
 npx wrangler deploy
 ```
 
-## Indirizzo pubblico
+## Indirizzi
 
-L'app si apre da <https://listaspesa-giamp.pages.dev>. È un progetto Cloudflare Pages con il solo file `pages/_worker.js`, che passa ogni richiesta al Worker `lista-spesa` con il service binding `APP`. Codice, dati e password restano in un posto solo, e per aggiornare l'app basta pubblicare il Worker. Il vecchio indirizzo `lista-spesa.….workers.dev` rimanda qui.
+L'app si apre da <https://lista-spesa.gpdev.workers.dev>, l'indirizzo del Worker. Resta valido anche <https://listaspesa-giamp.pages.dev>: è un progetto Cloudflare Pages con il solo file `pages/_worker.js`, che passa ogni richiesta allo stesso Worker con il service binding `APP`. Codice, dati e password stanno in un posto solo; l'accesso va fatto una volta per ciascun indirizzo.

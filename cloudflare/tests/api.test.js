@@ -217,6 +217,7 @@ test('password dimenticata: temporanea via email, la vecchia vale finché non si
   assert.equal((await ask('nuovo@x.it\r\nRCPT TO:<z@z.it>')).status, 200);
   assert.deepEqual(mails[0].auth, ['', 'giamp72@gmail.com', 'abcdefghijklmnop']);
   assert.match(mails[0].raw, /^To: <c@x\.it>\r$/m);
+  assert.ok(mails[0].text.includes(`Apri l'app: ${BASE}\n`));
   const temp = tempIn(mails[0]);
   assert.match(temp, /^[a-z2-9]{12}$/);
   // la vecchia password funziona ancora e annulla la temporanea

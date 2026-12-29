@@ -334,15 +334,15 @@ async function login(env, body) {
 
 /* "Password dimenticata?": la risposta è sempre uguale e arriva prima di cercare l'utente,
    così non rivela quali email sono registrate. */
-function forgotPassword(env, ctx, body) {
+function forgotPassword(env, ctx, body, origin) {
   if (!env.GMAIL_APP_PASSWORD) throw new ApiError(503, 'mail_off', 'L’invio delle email non è ancora attivo.');
   const email = normEmail(body.email);
   if (EMAIL.test(email) && email.length <= 254) {
-    ctx.waitUntil(sendReset(env, email).catch(e => console.error(JSON.stringify({ msg: 'recupero password non inviato', error: String(e?.message || e) }))));
+    ctx.waitUntil(sendReset(env, email, origin).catch(e => console.error(JSON.stringify({ msg: 'recupero password non inviato', error: String(e?.message || e) }))));
   }
   return json({ ok: true });
 }
-async function sendReset(env, email) {
+async function sendReset(env, email, origin) {
   const user = await env.DB.prepare('SELECT id FROM users WHERE email = ? AND disabled = 0 AND password_hash IS NOT NULL').bind(email).first();
   if (!user || !(await env.GUARD.getByName('recupero:' + email).allow(RESETS_PER_HOUR))) return;
   const password = tempPassword();
@@ -360,7 +360,7 @@ ${password}
 Vale ${RESET_MINUTES} minuti e si usa una volta sola: appena entri ti verrà chiesto di sceglierne una nuova.
 Se ne hai chieste più di una, vale solo l'ultima.
 
-Apri l'app: ${env.APP_URL}
+Apri l'app: ${origin}
 
 Se non l'hai chiesta tu, ignora questa email: la tua password di prima continua a funzionare.
 `
@@ -451,7 +451,7 @@ async function api(request, env, ctx, url) {
   const is = (method, p) => request.method === method && path === p;
 
   if (is('POST', '/api/login')) return login(env, body);
-  if (is('POST', '/api/forgot')) return forgotPassword(env, ctx, body);
+  if (is('POST', '/api/forgot')) return forgotPassword(env, ctx, body, url.origin);
   const user = await currentUser(request, env);
   if (is('GET', '/api/me')) {
     if (!user) return json({ user: null });
@@ -523,11 +523,7 @@ async function api(request, env, ctx, url) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/img/')) {
-      // Il primo indirizzo (…workers.dev) rimanda a quello scelto per l'app
-      if (url.hostname.endsWith('.workers.dev')) return Response.redirect(env.APP_URL + '/', 302);
-      return env.ASSETS.fetch(request);
-    }
+    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/img/')) return env.ASSETS.fetch(request);
     try {
       return await api(request, env, ctx, url);
     } catch (e) {
