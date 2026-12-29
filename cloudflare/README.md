@@ -31,4 +31,4 @@ npx wrangler deploy
 
 ## Indirizzi
 
-L’app si apre dall’indirizzo del Worker, `listaspesa.<sottodominio>.workers.dev`. Resta valido anche <https://listaspesa-giamp.pages.dev>: è un progetto Cloudflare Pages con il solo file `pages/_worker.js`, che passa ogni richiesta al Worker `listaspesa` con il service binding `APP`. Codice, dati e password stanno in un posto solo; l'accesso va fatto una volta per ciascun indirizzo.
+L’app si apre da <https://listaspesa.giamp-dev.workers.dev>, l’indirizzo del Worker. Resta valido anche <https://listaspesa-giamp.pages.dev>: è un progetto Cloudflare Pages con il solo file `pages/_worker.js`, che passa ogni richiesta al Worker `listaspesa` con il service binding `APP`. Codice, dati e password stanno in un posto solo; l'accesso va fatto una volta per ciascun indirizzo.
