@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "lista-spesa",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "assets": {
+    "directory": "./public",
+    "run_worker_first": ["/api/*", "/img/*"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "lista-spesa", "database_id": "5ef387d2-a229-47c5-957f-51347a7c9e21", "migrations_dir": "migrations" }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "ListRoom" },
+      { "name": "GUARD", "class_name": "LoginGuard" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ListRoom", "LoginGuard"] }],
+  "observability": { "enabled": true, "traces": { "enabled": true } }
+}
