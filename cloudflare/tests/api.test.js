@@ -5,6 +5,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createServer } from 'node:net';
 import { randomBytes, scryptSync, randomUUID } from 'node:crypto';
 
 const PORT = 8799, BASE = `http://localhost:${PORT}`;
@@ -13,6 +14,28 @@ const WR = join('node_modules', '.bin', 'wrangler');
 const hash = p => { const s = randomBytes(16); return ['scrypt', 16384, 8, 5, s.toString('base64'), scryptSync(p, s, 32, { N: 16384, r: 8, p: 5 }).toString('base64')].join('$'); };
 const A = randomUUID(), B = randomUUID(), C = randomUUID();
 let server;
+
+// Finto server di posta: conserva i messaggi ricevuti
+const mails = [], SMTP_PORT = 8798;
+const smtp = createServer(sock => {
+  let buf = '', data = false, auth;
+  sock.write('220 prova\r\n'); sock.on('error', () => {});
+  sock.on('data', d => {
+    buf += d;
+    for (;;) {
+      const end = buf.indexOf(data ? '\r\n.\r\n' : '\r\n'); if (end < 0) return;
+      const line = buf.slice(0, end); buf = buf.slice(end + (data ? 5 : 2));
+      if (data) { mails.push({ auth, raw: line, text: Buffer.from(line.split('\r\n\r\n')[1], 'base64').toString() }); data = false; sock.write('250 ok\r\n'); }
+      else if (line.startsWith('EHLO')) sock.write('250-prova\r\n250-SIZE 1\r\n250 AUTH PLAIN\r\n');
+      else if (line.startsWith('AUTH')) { auth = Buffer.from(line.slice(11), 'base64').toString().split('\0'); sock.write('235 ok\r\n'); }
+      else if (line === 'DATA') { data = true; sock.write('354 vai\r\n'); }
+      else if (line === 'QUIT') sock.end('221 ciao\r\n');
+      else sock.write('250 ok\r\n');
+    }
+  });
+});
+const until = async f => { for (let i = 0; i < 100; i++) { if (f()) return; await new Promise(r => setTimeout(r, 50)); } throw new Error('attesa scaduta'); };
+const tempIn = m => m.text.split('\n')[4];
 
 class Client {
   async req(path, body, headers = {}) {
@@ -29,17 +52,18 @@ const a = new Client(), b = new Client(), c = new Client();
 let list, cat, prod;
 
 before(async () => {
+  smtp.listen(SMTP_PORT);
   const sql = join(dir, 'seed.sql');
   const row = (id, email, p, must, admin) => `INSERT INTO users (id,email,password_hash,must_change,is_admin) VALUES ('${id}','${email}','${hash(p)}',${must},${admin});`;
   writeFileSync(sql, [row(A, 'a@x.it', 'passwordA', 0, 1), row(B, 'b@x.it', 'temporanea', 1, 0), row(C, 'c@x.it', 'passwordC', 0, 0)].join('\n'));
   const env = { ...process.env, CI: '1' };
   execFileSync(WR, ['d1', 'migrations', 'apply', 'lista-spesa', '--local', '--persist-to', dir], { env });
   execFileSync(WR, ['d1', 'execute', 'lista-spesa', '--local', '--persist-to', dir, '--file', sql], { env });
-  server = spawn(WR, ['dev', '--port', PORT, '--persist-to', dir], { env, stdio: 'pipe', detached: true });
+  server = spawn(WR, ['dev', '--port', PORT, '--persist-to', dir, '--var', 'GMAIL_APP_PASSWORD:abcd efgh ijkl mnop', '--var', `SMTP_TEST:localhost:${SMTP_PORT}`], { env, stdio: 'pipe', detached: true });
   for (let i = 0; i < 100; i++) { try { if ((await fetch(BASE + '/api/me')).ok) return; } catch {} await new Promise(r => setTimeout(r, 300)); }
   throw new Error('server non partito');
 }, { timeout: 90000 });
-after(() => { try { process.kill(-server.pid); } catch {} rmSync(dir, { recursive: true, force: true }); });
+after(() => { smtp.close(); try { process.kill(-server.pid); } catch {} rmSync(dir, { recursive: true, force: true }); });
 
 test('senza accesso non si legge nulla', async () => {
   const r = await new Client().req('/api/db', { ops: [{ table: 'products', op: 'select' }] });
@@ -184,6 +208,41 @@ test('cambio password volontario', async () => {
   assert.equal((await c.req('/api/password', { password: 'altraPassC', current: 'passwordC' })).status, 200);
   assert.ok((await c.req('/api/me')).body.user);
 });
+test('password dimenticata: temporanea via email, la vecchia vale finché non si usa la nuova', async () => {
+  const ask = email => new Client().req('/api/forgot', { email });
+  const known = await ask(' C@x.it ');
+  await until(() => mails.length === 1);
+  const unknown = await ask('nessuno@x.it');
+  assert.deepEqual([known.status, known.body], [unknown.status, unknown.body]);
+  assert.equal((await ask('nuovo@x.it\r\nRCPT TO:<z@z.it>')).status, 200);
+  assert.deepEqual(mails[0].auth, ['', 'giamp72@gmail.com', 'abcdefghijklmnop']);
+  assert.match(mails[0].raw, /^To: <c@x\.it>\r$/m);
+  const temp = tempIn(mails[0]);
+  assert.match(temp, /^[a-z2-9]{12}$/);
+  // la vecchia password funziona ancora e annulla la temporanea
+  assert.equal((await new Client().login('c@x.it', 'altraPassC')).body.user.must_change, false);
+  assert.equal((await new Client().login('c@x.it', temp)).status, 401);
+  // una nuova richiesta: la temporanea entra, chiude le altre sessioni e va cambiata
+  await ask('c@x.it'); await until(() => mails.length === 2);
+  const d = new Client(), r = await d.login('c@x.it', tempIn(mails[1]));
+  assert.equal(r.body.user.must_change, true);
+  assert.equal((await d.req('/api/db', { ops: [{ table: 'shopping_lists', op: 'select' }] })).body.error.code, 'must_change');
+  assert.equal((await c.req('/api/me')).body.user, null);
+  assert.equal((await new Client().login('c@x.it', 'altraPassC')).status, 401);
+  assert.equal((await d.req('/api/password', { password: 'altraPassC' })).body.user.must_change, false);
+  assert.equal((await new Client().login('c@x.it', tempIn(mails[1]))).status, 401);
+  assert.equal((await new Client().login('c@x.it', 'altraPassC')).status, 200); // azzera i tentativi falliti
+  // al massimo 3 email l'ora
+  await ask('c@x.it'); await until(() => mails.length === 3);
+  await ask('c@x.it'); await new Promise(r => setTimeout(r, 1000));
+  assert.equal(mails.length, 3);
+});
+test('password temporanea via email scaduta', async () => {
+  await new Client().req('/api/forgot', { email: 'b@x.it' }); await until(() => mails.length === 4);
+  execFileSync(WR, ['d1', 'execute', 'lista-spesa', '--local', '--persist-to', dir, '--command', "UPDATE users SET reset_expires_at = '2020-01-01T00:00:00.000Z' WHERE email = 'b@x.it'"], { env: { ...process.env, CI: '1' } });
+  assert.equal((await new Client().login('b@x.it', tempIn(mails[3]))).status, 401);
+  assert.equal((await new Client().login('b@x.it', 'nuovaPassB')).status, 200);
+});
 test('eliminare la lista elimina tutto ciò che contiene', async () => {
   assert.ok(!(await a.op({ table: 'shopping_lists', op: 'delete', filters: [['id', list.id]] })).error);
   assert.equal((await a.sel('products')).length, 0);
@@ -192,4 +251,5 @@ test('blocco dopo 10 tentativi falliti', async () => {
   const x = new Client();
   for (let i = 0; i < 10; i++) assert.equal((await x.login('c@x.it', 'no' + i)).status, 401);
   assert.equal((await x.login('c@x.it', 'altraPassC')).status, 429);
+  assert.equal((await x.login('c@x.it', tempIn(mails[2]))).status, 200); // la temporanea via email sblocca
 });

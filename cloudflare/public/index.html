@@ -227,10 +227,11 @@ img.th{border:1px solid var(--bd);background:var(--card2);cursor:zoom-in}
     <label class="field"><span data-i18n="password">Password</span><span class="password-field"><input id="pw" type="password" autocomplete="current-password" required><button id="togglePassword" class="password-toggle" type="button" onclick="togglePasswordVisibility()" aria-label="Mostra password" title="Mostra password"></button></span></label>
     <div class="login-actions">
       <button class="btn wide" type="submit" data-i18n="signIn">Accedi</button>
+      <button id="forgotBtn" class="btn ghost wide" type="button" onclick="forgotPassword()" data-i18n="forgotPassword">Password dimenticata?</button>
     </div>
   </form>
   <form id="pwForm" hidden onsubmit="event.preventDefault(); firstPassword()">
-    <p data-i18n="firstPassword">È il tuo primo accesso: scegli una nuova password per continuare.</p>
+    <p data-i18n="firstPassword">Hai usato una password temporanea: scegline una nuova per continuare.</p>
     <input id="pwUser" type="email" autocomplete="username" class="sr" tabindex="-1" aria-hidden="true" readonly>
     <label class="field"><span data-i18n="newPassword">Nuova password</span><input id="np1" type="password" autocomplete="new-password" minlength="8" required></label>
     <label class="field"><span data-i18n="repeatPassword">Ripeti la nuova password</span><input id="np2" type="password" autocomplete="new-password" minlength="8" required></label>
@@ -270,7 +271,7 @@ const $=id=>document.getElementById(id);
 let LANGUAGE=localStorage.getItem('language')==='en'?'en':'it';
 const TEXT={
   it:{
-    firstPassword:"È il tuo primo accesso: scegli una nuova password per continuare.",newPassword:"Nuova password (almeno 8 caratteri)",repeatPassword:"Ripeti la nuova password",savePassword:"Salva password",currentPassword:"Password attuale",changePassword:"Cambia password",passwordMismatch:"Le due password non coincidono.",passwordChanged:"Password cambiata.",errBadLogin:"Email o password non corretti.",errLocked:"Troppi tentativi. Riprova tra 15 minuti.",errTempExpired:"La password temporanea è scaduta. Chiedine una nuova a chi gestisce l’app.",errPasswordShort:"La password deve avere almeno 8 caratteri.",errPasswordSame:"Scegli una password diversa da quella temporanea.",errBadCurrent:"La password attuale non è corretta.",errNetwork:"Connessione non disponibile.",users:"Utenti",manageUsers:"Gestisci",userActive:"Attivo",userPending:"Deve ancora cambiare la password temporanea",userDisabled:"Disattivato",newTempPassword:"Nuova password",disableUser:"Disattiva",newUserEmail:"Email del nuovo utente",addUser:"Aggiungi utente",tempPasswordNotice:"Password temporanea per {email}: {password}. Comunicala tu: non sarà più mostrata. Vale 30 giorni e va cambiata al primo accesso.",resetUserConfirm:"Creare una nuova password temporanea? Quella attuale smetterà di funzionare.",disableUserConfirm:"Disattivare questo utente? I suoi dati restano, ma non potrà più accedere.",
+    firstPassword:"Hai usato una password temporanea: scegline una nuova per continuare.",newPassword:"Nuova password (almeno 8 caratteri)",repeatPassword:"Ripeti la nuova password",savePassword:"Salva password",currentPassword:"Password attuale",changePassword:"Cambia password",passwordMismatch:"Le due password non coincidono.",passwordChanged:"Password cambiata.",errBadLogin:"Email o password non corretti.",errLocked:"Troppi tentativi. Riprova tra 15 minuti.",errTempExpired:"La password temporanea è scaduta. Usa “Password dimenticata?” per averne un’altra.",errMailOff:"L’invio delle email non è ancora attivo.",forgotPassword:"Password dimenticata?",forgotNeedEmail:"Scrivi la tua email qui sopra, poi premi di nuovo “Password dimenticata?”.",forgotSent:"Se questa email è registrata, tra poco riceverai una password temporanea valida 60 minuti. Controlla anche lo spam.",errPasswordShort:"La password deve avere almeno 8 caratteri.",errPasswordSame:"Scegli una password diversa da quella temporanea.",errBadCurrent:"La password attuale non è corretta.",errNetwork:"Connessione non disponibile.",users:"Utenti",manageUsers:"Gestisci",userActive:"Attivo",userPending:"Deve ancora cambiare la password temporanea",userDisabled:"Disattivato",newTempPassword:"Nuova password",disableUser:"Disattiva",newUserEmail:"Email del nuovo utente",addUser:"Aggiungi utente",tempPasswordNotice:"Password temporanea per {email}: {password}. Comunicala tu: non sarà più mostrata. Vale 30 giorni e va cambiata al primo accesso.",resetUserConfirm:"Creare una nuova password temporanea? Quella attuale smetterà di funzionare.",disableUserConfirm:"Disattivare questo utente? I suoi dati restano, ma non potrà più accedere.",
     appName:'Lista della Spesa',appDescription:'Gestisci le tue liste della spesa, ovunque ti trovi.',productPhotoAlt:'Foto prodotto ingrandita',loyaltyCardAlt:'Scheda fedeltà',email:'Email',password:'Password',showPassword:'Mostra password',hidePassword:'Nascondi password',
     signIn:'Accedi',signUp:'Registrati',navLists:'Liste',navCategories:'Categorie',navProducts:'Prodotti',navPick:'Lista',navShop:'Spesa',
     loyaltyCard:'Scheda fedeltà',refresh:'Aggiorna',settings:'Impostazioni',close:'Chiudi',developedBy:'Developed by',
@@ -332,7 +333,7 @@ const TEXT={
     categoryInUse:'Il reparto contiene ancora dei prodotti.',noProductsBuy:'Niente da comprare'
   },
   en:{
-    firstPassword:"This is your first sign-in: choose a new password to continue.",newPassword:"New password (at least 8 characters)",repeatPassword:"Repeat the new password",savePassword:"Save password",currentPassword:"Current password",changePassword:"Change password",passwordMismatch:"The two passwords do not match.",passwordChanged:"Password changed.",errBadLogin:"Wrong email or password.",errLocked:"Too many attempts. Try again in 15 minutes.",errTempExpired:"The temporary password has expired. Ask the app administrator for a new one.",errPasswordShort:"The password must have at least 8 characters.",errPasswordSame:"Choose a password different from the temporary one.",errBadCurrent:"The current password is wrong.",errNetwork:"Connection unavailable.",users:"Users",manageUsers:"Manage",userActive:"Active",userPending:"Still has to change the temporary password",userDisabled:"Disabled",newTempPassword:"New password",disableUser:"Disable",newUserEmail:"New user's email",addUser:"Add user",tempPasswordNotice:"Temporary password for {email}: {password}. Pass it on yourself: it will not be shown again. It lasts 30 days and must be changed at first sign-in.",resetUserConfirm:"Create a new temporary password? The current one will stop working.",disableUserConfirm:"Disable this user? Their data stays, but they can no longer sign in.",
+    firstPassword:"You used a temporary password: choose a new one to continue.",newPassword:"New password (at least 8 characters)",repeatPassword:"Repeat the new password",savePassword:"Save password",currentPassword:"Current password",changePassword:"Change password",passwordMismatch:"The two passwords do not match.",passwordChanged:"Password changed.",errBadLogin:"Wrong email or password.",errLocked:"Too many attempts. Try again in 15 minutes.",errTempExpired:"The temporary password has expired. Use “Forgot password?” to get another one.",errMailOff:"Email sending is not active yet.",forgotPassword:"Forgot password?",forgotNeedEmail:"Enter your email above, then press “Forgot password?” again.",forgotSent:"If this email is registered, you will soon receive a temporary password valid for 60 minutes. Check your spam folder too.",errPasswordShort:"The password must have at least 8 characters.",errPasswordSame:"Choose a password different from the temporary one.",errBadCurrent:"The current password is wrong.",errNetwork:"Connection unavailable.",users:"Users",manageUsers:"Manage",userActive:"Active",userPending:"Still has to change the temporary password",userDisabled:"Disabled",newTempPassword:"New password",disableUser:"Disable",newUserEmail:"New user's email",addUser:"Add user",tempPasswordNotice:"Temporary password for {email}: {password}. Pass it on yourself: it will not be shown again. It lasts 30 days and must be changed at first sign-in.",resetUserConfirm:"Create a new temporary password? The current one will stop working.",disableUserConfirm:"Disable this user? Their data stays, but they can no longer sign in.",
     appName:'Shopping List',appDescription:'Manage your shopping lists wherever you are.',productPhotoAlt:'Enlarged product photo',loyaltyCardAlt:'Loyalty card',email:'Email',password:'Password',showPassword:'Show password',hidePassword:'Hide password',
     signIn:'Sign in',signUp:'Sign up',navLists:'Lists',navCategories:'Categories',navProducts:'Products',navPick:'Select',navShop:'Shopping',
     loyaltyCard:'Loyalty card',refresh:'Refresh',settings:'Settings',close:'Close',developedBy:'Developed by',
@@ -520,13 +521,20 @@ function restoreFocus(st){
   try{if(st.s!=null)el.setSelectionRange(st.s,st.e);}catch(e){}
 }
 
-const ERR={bad_login:'errBadLogin',locked:'errLocked',temp_expired:'errTempExpired',password_short:'errPasswordShort',password_same:'errPasswordSame',bad_current:'errBadCurrent',network:'errNetwork'};
+const ERR={bad_login:'errBadLogin',locked:'errLocked',temp_expired:'errTempExpired',password_short:'errPasswordShort',password_same:'errPasswordSame',bad_current:'errBadCurrent',network:'errNetwork',mail_off:'errMailOff'};
 const errText=e=>ERR[e?.code]?t(ERR[e.code]):(e?.message||'');
 async function auth(){
   const btn=$('loginForm').querySelector('[type=submit]');btn.disabled=true;$('lerr').textContent='';
   const r=await sb.auth.signInWithPassword({email:$('em').value,password:$('pw').value});
   btn.disabled=false;$('lerr').textContent=errText(r.error);
   if(!r.error)$('pw').value='';
+}
+async function forgotPassword(){
+  const em=$('em');
+  if(!em.value.trim()||!em.checkValidity()){$('lerr').textContent=t('forgotNeedEmail');em.focus();return;}
+  $('forgotBtn').disabled=true;$('lerr').textContent='';
+  const r=await sb.auth.forgotPassword(em.value);
+  $('forgotBtn').disabled=false;$('lerr').textContent=r.error?errText(r.error):t('forgotSent');
 }
 async function firstPassword(){
   const a=$('np1').value;$('lerr').textContent='';

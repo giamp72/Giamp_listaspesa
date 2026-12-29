@@ -13,6 +13,14 @@ Un unico Worker serve la pagina (`public/`) e l'API (`src/worker.js`).
 Non c'è registrazione libera: l'amministratore crea gli utenti da **Altro → Utenti**.
 Le password temporanee valgono 30 giorni e vanno cambiate prima di vedere qualsiasi dato.
 
+## Password dimenticata
+
+Il pulsante nella schermata di accesso invia una password temporanea dal Gmail indicato in `GMAIL_USER` (`src/mail.js`, SMTP su TLS).
+Vale 60 minuti, al massimo 3 richieste l'ora per utente; la password di prima resta valida finché la temporanea non viene usata.
+Serve il segreto `GMAIL_APP_PASSWORD`, una [password per le app](https://myaccount.google.com/apppasswords) di Google, da impostare nel Worker `lista-spesa` su Cloudflare (**Settings → Variables and Secrets**, tipo Secret). Google la revoca quando si cambia la password dell'account: in quel caso va creata di nuovo.
+
+## Comandi
+
 ```
 npm install
 npm test          # prove dell'API su un database locale usa e getta
@@ -23,4 +31,4 @@ npx wrangler deploy
 
 ## Indirizzo pubblico
 
-L'app si apre da <https://listaspesa-giamp.pages.dev>. È un progetto Cloudflare Pages con il solo file `pages/_worker.js`, che passa ogni richiesta al Worker `lista-spesa` con il service binding `APP`. Codice, dati e password restano in un posto solo, e per aggiornare l'app basta pubblicare il Worker.
+L'app si apre da <https://listaspesa-giamp.pages.dev>. È un progetto Cloudflare Pages con il solo file `pages/_worker.js`, che passa ogni richiesta al Worker `lista-spesa` con il service binding `APP`. Codice, dati e password restano in un posto solo, e per aggiornare l'app basta pubblicare il Worker. Il vecchio indirizzo `lista-spesa.….workers.dev` rimanda qui.

@@ -48,6 +48,7 @@ const sb = (() => {
       if (r.user) setUser(r.user);
       return r;
     },
+    forgotPassword: email => post('/api/forgot', { email }),
     async changePassword(password, current) {
       const r = await post('/api/password', { password, current });
       if (r.user) setUser(r.user);

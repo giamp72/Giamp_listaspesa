@@ -1,10 +1,13 @@
 import { DurableObject } from 'cloudflare:workers';
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { sendMail } from './mail.js';
 
 /* ---------- costanti e utilità ---------- */
 const COOKIE = '__Host-sessione';
 const SESSION_DAYS = 180;
 const TEMP_DAYS = 30;
+const RESET_MINUTES = 60;    // durata della password temporanea inviata per email
+const RESETS_PER_HOUR = 3;
 const MIN_PASSWORD = 8;
 const MAX_BODY = 2_000_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -47,17 +50,31 @@ export class LoginGuard extends DurableObject {
     const key = scryptSync(password, salt, 32, SCRYPT);
     return ['scrypt', SCRYPT.N, SCRYPT.r, SCRYPT.p, salt.toString('base64'), key.toString('base64')].join('$');
   }
-  async verify(password, stored) {
+  // "extra" è l'eventuale password temporanea inviata per email. Funziona anche durante il blocco,
+  // con altri 10 tentativi: chi ha sbagliato troppe volte è proprio chi ne ha bisogno.
+  async verify(password, stored, extra = null) {
     const fails = (await this.ctx.storage.get('fails')) || 0;
-    if (fails >= MAX_FAILS) return { ok: false, locked: true };
+    const locked = fails >= MAX_FAILS;
+    if (locked && (!extra || fails >= 2 * MAX_FAILS)) return { ok: false, locked };
     await this.ctx.storage.put('fails', fails + 1);
     if (!fails) await this.ctx.storage.setAlarm(Date.now() + FAIL_WINDOW);
-    const [, N, r, p, salt, key] = (stored || DUMMY).split('$');
-    const expected = Buffer.from(key, 'base64');
-    const actual = scryptSync(password, Buffer.from(salt, 'base64'), expected.length, { N: +N, r: +r, p: +p });
-    const ok = !!stored && timingSafeEqual(actual, expected);
-    if (ok) await this.reset();
-    return { ok, locked: false };
+    const matches = hash => {
+      const [, N, r, p, salt, key] = (hash || DUMMY).split('$');
+      const expected = Buffer.from(key, 'base64');
+      const actual = scryptSync(password, Buffer.from(salt, 'base64'), expected.length, { N: +N, r: +r, p: +p });
+      return !!hash && timingSafeEqual(actual, expected);
+    };
+    const ok = !locked && matches(stored), viaReset = !ok && !!extra && matches(extra);
+    if (ok || viaReset) await this.reset();
+    return { ok: ok || viaReset, viaReset, locked: locked && !viaReset };
+  }
+  // Al massimo "max" richieste in un'ora
+  async allow(max) {
+    const n = (await this.ctx.storage.get('requests')) || 0;
+    if (n >= max) return false;
+    await this.ctx.storage.put('requests', n + 1);
+    if (!n) await this.ctx.storage.setAlarm(Date.now() + 3600e3);
+    return true;
   }
   async reset() { await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); }
   async alarm() { await this.ctx.storage.deleteAll(); }
@@ -297,11 +314,58 @@ async function login(env, body) {
   const email = normEmail(body.email), password = body.password;
   if (!EMAIL.test(email) || email.length > 254 || typeof password !== 'string' || password.length > 200) throw new ApiError(401, 'bad_login', 'Email o password non corretti.');
   const user = await env.DB.prepare('SELECT * FROM users WHERE email = ? AND disabled = 0').bind(email).first();
-  const { ok, locked } = await guard(env, email).verify(password, user?.password_hash || null);
+  const pending = user?.reset_hash && user.reset_expires_at > now() ? user.reset_hash : null;
+  const { ok, viaReset, locked } = await guard(env, email).verify(password, user?.password_hash || null, pending);
   if (locked) throw new ApiError(429, 'locked', 'Troppi tentativi. Riprova tra 15 minuti.');
   if (!ok) throw new ApiError(401, 'bad_login', 'Email o password non corretti.');
-  if (user.must_change && user.temp_expires_at && user.temp_expires_at < now()) throw new ApiError(403, 'temp_expired', 'La password temporanea è scaduta. Chiedine una nuova a chi gestisce l’app.');
+  if (viaReset) { // da qui la password temporanea prende il posto di quella dimenticata
+    await env.DB.batch([
+      env.DB.prepare('UPDATE users SET password_hash = reset_hash, must_change = 1, temp_expires_at = reset_expires_at, reset_hash = NULL, reset_expires_at = NULL WHERE id = ? AND reset_hash = ?').bind(user.id, pending),
+      env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id)
+    ]);
+    const fresh = { ...user, must_change: 1 };
+    return json({ user: publicUser(fresh) }, 200, { 'set-cookie': await createSession(env, fresh) });
+  }
+  if (user.must_change && user.temp_expires_at && user.temp_expires_at < now()) throw new ApiError(403, 'temp_expired', 'La password temporanea è scaduta. Usa “Password dimenticata?” per averne un’altra.');
+  // Chi ricorda la password di prima non ha più bisogno di quella temporanea
+  if (user.reset_hash) await env.DB.prepare('UPDATE users SET reset_hash = NULL, reset_expires_at = NULL WHERE id = ?').bind(user.id).run();
   return json({ user: publicUser(user) }, 200, { 'set-cookie': await createSession(env, user) });
+}
+
+/* "Password dimenticata?": la risposta è sempre uguale e arriva prima di cercare l'utente,
+   così non rivela quali email sono registrate. */
+function forgotPassword(env, ctx, body) {
+  if (!env.GMAIL_APP_PASSWORD) throw new ApiError(503, 'mail_off', 'L’invio delle email non è ancora attivo.');
+  const email = normEmail(body.email);
+  if (EMAIL.test(email) && email.length <= 254) {
+    ctx.waitUntil(sendReset(env, email).catch(e => console.error(JSON.stringify({ msg: 'recupero password non inviato', error: String(e?.message || e) }))));
+  }
+  return json({ ok: true });
+}
+async function sendReset(env, email) {
+  const user = await env.DB.prepare('SELECT id FROM users WHERE email = ? AND disabled = 0 AND password_hash IS NOT NULL').bind(email).first();
+  if (!user || !(await env.GUARD.getByName('recupero:' + email).allow(RESETS_PER_HOUR))) return;
+  const password = tempPassword();
+  const hash = await guard(env, email).hash(password);
+  await env.DB.prepare('UPDATE users SET reset_hash = ?, reset_expires_at = ? WHERE id = ?').bind(hash, inDays(RESET_MINUTES / 1440), user.id).run();
+  await sendMail(env, {
+    to: email,
+    subject: 'Password temporanea per la Lista della Spesa',
+    text: `Ciao,
+
+ecco la password temporanea per entrare nella Lista della Spesa:
+
+${password}
+
+Vale ${RESET_MINUTES} minuti e si usa una volta sola: appena entri ti verrà chiesto di sceglierne una nuova.
+Se ne hai chieste più di una, vale solo l'ultima.
+
+Apri l'app: ${env.APP_URL}
+
+Se non l'hai chiesta tu, ignora questa email: la tua password di prima continua a funzionare.
+`
+  });
+  console.log(JSON.stringify({ msg: 'recupero password inviato' }));
 }
 
 async function changePassword(env, user, body) {
@@ -319,7 +383,7 @@ async function changePassword(env, user, body) {
   }
   const hash = await g.hash(next);
   await env.DB.batch([
-    env.DB.prepare('UPDATE users SET password_hash = ?, must_change = 0, temp_expires_at = NULL WHERE id = ?').bind(hash, user.id),
+    env.DB.prepare('UPDATE users SET password_hash = ?, must_change = 0, temp_expires_at = NULL, reset_hash = NULL, reset_expires_at = NULL WHERE id = ?').bind(hash, user.id),
     env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id)
   ]);
   const fresh = { ...user, must_change: 0 };
@@ -358,7 +422,7 @@ async function admin(env, user, action, body) {
   if (action === 'reset') { // nuova password temporanea; riattiva anche un utente disattivato
     const password = tempPassword(), g = guard(env, target.email);
     const hash = await g.hash(password);
-    await env.DB.batch([env.DB.prepare('UPDATE users SET password_hash = ?, must_change = 1, disabled = 0, temp_expires_at = ? WHERE id = ?').bind(hash, inDays(TEMP_DAYS), target.id), drop]);
+    await env.DB.batch([env.DB.prepare('UPDATE users SET password_hash = ?, must_change = 1, disabled = 0, temp_expires_at = ?, reset_hash = NULL, reset_expires_at = NULL WHERE id = ?').bind(hash, inDays(TEMP_DAYS), target.id), drop]);
     await g.reset();
     return json({ email: target.email, password });
   }
@@ -387,6 +451,7 @@ async function api(request, env, ctx, url) {
   const is = (method, p) => request.method === method && path === p;
 
   if (is('POST', '/api/login')) return login(env, body);
+  if (is('POST', '/api/forgot')) return forgotPassword(env, ctx, body);
   const user = await currentUser(request, env);
   if (is('GET', '/api/me')) {
     if (!user) return json({ user: null });
@@ -458,7 +523,11 @@ async function api(request, env, ctx, url) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/img/')) return new Response('Non trovato', { status: 404 });
+    if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/img/')) {
+      // Il primo indirizzo (…workers.dev) rimanda a quello scelto per l'app
+      if (url.hostname.endsWith('.workers.dev')) return Response.redirect(env.APP_URL + '/', 302);
+      return env.ASSETS.fetch(request);
+    }
     try {
       return await api(request, env, ctx, url);
     } catch (e) {
